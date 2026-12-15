@@ -4,11 +4,12 @@ import type HeadItem from '../model/HeadItem';
 export default class HeadItemList extends Component {
     loading: boolean;
     items: HeadItem[];
-    private dragIndex;
-    private dragOverIndex;
-    oninit(vnode: Mithril.Vnode): void;
     oncreate(vnode: Mithril.VnodeDOM): void;
     view(): JSX.Element;
-    reorder(fromIndex: number, toIndex: number): void;
+    table(items: HeadItem[]): JSX.Element;
+    /**
+     * @param reordered One location's items in their new order. Each location is sorted on its own.
+     */
+    reorder(reordered: HeadItem[]): void;
     refresh(): Promise<void>;
 }

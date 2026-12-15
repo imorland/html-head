@@ -28,10 +28,11 @@ use Flarum\Database\AbstractModel;
 class Header extends AbstractModel
 {
     /**
-     * Separate cache keys per injection location.
+     * Separate cache keys per injection location. Change them when the shape of the
+     * cached items changes: they are cached forever, so an update would keep reading the old ones.
      */
-    public const CACHE_KEY_HEAD = 'active_html_headers.head';
-    public const CACHE_KEY_FOOT = 'active_html_headers.foot';
+    public const CACHE_KEY_HEAD = 'active_html_headers.v2.head';
+    public const CACHE_KEY_FOOT = 'active_html_headers.v2.foot';
 
     /**
      * @deprecated Use CACHE_KEY_HEAD / CACHE_KEY_FOOT. Kept for safe rollout only.

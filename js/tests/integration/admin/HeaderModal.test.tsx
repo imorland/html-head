@@ -60,3 +60,15 @@ describe('a new meta tag', () => {
     expect((request.mock.calls[0][0] as any).body.data.attributes.attributes).toEqual({ name: 'robots', content: 'noindex' });
   });
 });
+
+describe.each(['preconnect', 'dns-prefetch'])('a %s link', (rel) => {
+  it('asks for the URL it is a hint for', () => {
+    const item = app.store.createRecord('html-headers', { attributes: { type: 'link', attributes: { rel } } });
+    const out = mq(HeaderModal, { item, ...modalAttrs() });
+
+    expect(out).toHaveElementAttr('input[type="url"]', 'required');
+
+    out.setValue('input[type="url"]', 'https://ads.example.com');
+    expect(preview(out)).toBe(`<link rel="${rel}" href="https://ads.example.com">`);
+  });
+});

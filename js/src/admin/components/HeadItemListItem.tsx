@@ -10,9 +10,12 @@ interface Attrs {
   headItem: HeadItem;
   index: number;
   dragOverIndex: number | null;
+  /** Whether a row of this table is being dragged. Rows of the other table can't be dropped here. */
+  dragging: boolean;
   onchange: () => void;
   ondragstart: (index: number) => void;
   ondragenter: (index: number) => void;
+  ondrop: (index: number) => void;
   ondragend: () => void;
 }
 
@@ -23,12 +26,29 @@ export default class HeadItemListItem extends Component<Attrs> {
   view() {
     const item = this.attrs.headItem;
     const type = item.type() || 'raw';
-    const location = item.location() || 'head';
     const pages = item.pages() || ['forum'];
     const isDragTarget = this.attrs.dragOverIndex === this.attrs.index;
 
     return (
-      <tr className={isDragTarget ? 'HtmlHeadTable-row--dragover' : ''} draggable={false}>
+      <tr
+        className={isDragTarget ? 'HtmlHeadTable-row--dragover' : ''}
+        draggable={false}
+        ondragenter={(e: DragEvent) => {
+          if (!this.attrs.dragging) return;
+          e.preventDefault();
+          this.attrs.ondragenter(this.attrs.index);
+        }}
+        ondragover={(e: DragEvent) => {
+          if (!this.attrs.dragging) return;
+          e.preventDefault();
+          e.dataTransfer!.dropEffect = 'move';
+        }}
+        ondrop={(e: DragEvent) => {
+          if (!this.attrs.dragging) return;
+          e.preventDefault();
+          this.attrs.ondrop(this.attrs.index);
+        }}
+      >
         <td
           className="HtmlHeadTable-drag"
           draggable={true}
@@ -39,14 +59,6 @@ export default class HeadItemListItem extends Component<Attrs> {
             // Minimal payload — actual data lives in parent state
             e.dataTransfer!.setData('text/plain', String(this.attrs.index));
             this.attrs.ondragstart(this.attrs.index);
-          }}
-          ondragenter={(e: DragEvent) => {
-            e.preventDefault();
-            this.attrs.ondragenter(this.attrs.index);
-          }}
-          ondragover={(e: DragEvent) => {
-            e.preventDefault();
-            e.dataTransfer!.dropEffect = 'move';
           }}
           ondragend={() => {
             this.attrs.ondragend();
@@ -60,12 +72,6 @@ export default class HeadItemListItem extends Component<Attrs> {
         <td>
           <span className={`HtmlHeadBadge HtmlHeadBadge--type HtmlHeadBadge--${type}`}>
             {app.translator.trans(`ianm-html-head.admin.modal.type.${type}`)}
-          </span>
-        </td>
-
-        <td>
-          <span className={`HtmlHeadBadge HtmlHeadBadge--location HtmlHeadBadge--${location}`}>
-            {app.translator.trans(`ianm-html-head.admin.modal.location.${location}`)}
           </span>
         </td>
 
@@ -104,7 +110,7 @@ export default class HeadItemListItem extends Component<Attrs> {
               icon="fas fa-pencil-alt"
               title={app.translator.trans('ianm-html-head.admin.table.edit_button')}
               aria-label={app.translator.trans('ianm-html-head.admin.table.edit_button')}
-              onclick={() => app.modal.show(HeaderModal, { item })}
+              onclick={() => app.modal.show(HeaderModal, { item, onsave: this.attrs.onchange })}
             />
             <Button
               className="Button Button--icon Button--danger"
@@ -112,18 +118,34 @@ export default class HeadItemListItem extends Component<Attrs> {
               title={app.translator.trans('ianm-html-head.admin.table.delete_button')}
               aria-label={app.translator.trans('ianm-html-head.admin.table.delete_button')}
               loading={this.deleting}
-              onclick={() => {
-                if (!confirm(app.translator.trans('ianm-html-head.admin.table.delete_confirm') as string)) return;
-                this.deleting = true;
-                item.delete().then(() => {
-                  this.deleting = false;
-                  this.attrs.onchange();
-                });
-              }}
+              onclick={() => this.delete()}
             />
           </div>
         </td>
       </tr>
     );
+  }
+
+  async delete() {
+    const confirmed = await app.confirm({
+      message: app.translator.trans('ianm-html-head.admin.table.delete_confirm'),
+      confirmText: app.translator.trans('ianm-html-head.admin.table.delete_button'),
+      danger: true,
+    });
+
+    if (!confirmed) return;
+
+    this.deleting = true;
+    m.redraw();
+
+    try {
+      await this.attrs.headItem.delete();
+      this.attrs.onchange();
+    } catch {
+      // The request error handler has already told the admin.
+    } finally {
+      this.deleting = false;
+      m.redraw();
+    }
   }
 }

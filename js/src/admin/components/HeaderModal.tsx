@@ -354,6 +354,7 @@ export default class HeaderModal extends FormModal<IHeaderModalAttrs> {
   renderLinkFields() {
     const rel = this.linkRel();
     const showAs = ['preload', 'modulepreload', 'prefetch'].includes(rel);
+    const isHint = ['preconnect', 'dns-prefetch'].includes(rel);
 
     return (
       <div className="HeaderModal-section">
@@ -367,12 +368,16 @@ export default class HeaderModal extends FormModal<IHeaderModalAttrs> {
           </datalist>
         </div>
 
-        {rel !== 'preconnect' && rel !== 'dns-prefetch' && (
-          <div className="Form-group">
-            <label>{app.translator.trans('ianm-html-head.admin.modal.link.href_label')}</label>
-            <input type="url" className="FormControl" bidi={this.linkHref} placeholder="https://example.com/style.css" />
-          </div>
-        )}
+        <div className="Form-group">
+          <label>{app.translator.trans('ianm-html-head.admin.modal.link.href_label')}</label>
+          <input
+            type="url"
+            className="FormControl"
+            bidi={this.linkHref}
+            placeholder={isHint ? 'https://example.com' : 'https://example.com/style.css'}
+            required={isHint}
+          />
+        </div>
 
         {showAs && (
           <div className="Form-group">

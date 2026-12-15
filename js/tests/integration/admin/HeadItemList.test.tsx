@@ -35,7 +35,7 @@ it('shows a newly created item without reloading the page', async () => {
 
   expect(text(list)).not.toContain('Site description');
 
-  list.click('.HtmlHeadSettingsPage--controls button');
+  list.click('.HtmlHeadItems-controls button');
 
   const [component, attrs] = show.mock.calls[0] as [typeof HeaderModal, Record<string, unknown> | undefined];
   expect(component).toBe(HeaderModal);

@@ -50,10 +50,10 @@ class CacheRebuilder
             }
 
             $byLocation[$location][] = [
-                'html'               => $rendered,
-                'preconnect_origins' => $this->extractor->extract($header),
-                'pages'              => $header->pages ?? ['forum'],
-                'meta'               => $location === 'head' ? $this->namedMeta($header) : null,
+                'html'  => $rendered,
+                'pages' => $header->pages ?? ['forum'],
+                'meta'  => $location === 'head' ? $this->namedMeta($header) : null,
+                ...$this->extractor->extract($rendered),
             ];
         }
 

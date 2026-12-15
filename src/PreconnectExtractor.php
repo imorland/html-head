@@ -13,9 +13,12 @@
 namespace IanM\HtmlHead;
 
 use Flarum\Foundation\Config;
+use InvalidArgumentException;
+use Laminas\Diactoros\Uri;
+use Psr\Http\Message\UriInterface;
 
 /**
- * Extracts the cross-origin base URL from a Header model for preconnect hint generation.
+ * Finds the cross-origin connections a rendered item needs, for resource hints.
  *
  * Called at save time (via CacheRebuilder), never on the hot request path.
  */
@@ -26,133 +29,97 @@ class PreconnectExtractor
      */
     private const PRECONNECT_RELS = ['preload', 'stylesheet', 'modulepreload'];
 
+    private const HINT_RELS = ['preconnect', 'dns-prefetch'];
+
     public function __construct(private readonly Config $config)
     {
     }
 
     /**
-     * Returns cross-origin origins to preconnect to (may be empty).
+     * `hinted` lists the origins the item is itself a hint for.
      *
-     * @return string[]
+     * @return array{connections: array<int, array{origin: string, cors: bool}>, hinted: string[]}
      */
-    public function extract(Header $header): array
+    public function extract(string $html): array
     {
-        $forumOrigin = $this->forumOrigin();
-
-        $rawJson = $header->getRawOriginal('attributes');
-        $attrs = $rawJson ? (json_decode($rawJson, true) ?? []) : [];
-
-        return match ($header->type) {
-            'link'   => array_filter([$this->fromLink($attrs, $forumOrigin)]),
-            'script' => array_filter([$this->fromScript($attrs, $forumOrigin)]),
-            'raw'    => $this->fromRaw($header, $forumOrigin),
-            default  => [],
-        };
-    }
-
-    private function forumOrigin(): string
-    {
-        $url = $this->config->url();
-
-        return $url->getScheme().'://'.$url->getHost();
-    }
-
-    private function fromLink(array $attrs, string $forumOrigin): ?string
-    {
-        $rel = $attrs['rel'] ?? '';
-        $href = $attrs['href'] ?? '';
-
-        // rel=preconnect IS the preconnect — don't double-emit
-        // rel=dns-prefetch similarly
-        if (!in_array($rel, self::PRECONNECT_RELS, true) || empty($href)) {
-            return null;
-        }
-
-        return $this->crossOrigin($href, $forumOrigin);
-    }
-
-    private function fromScript(array $attrs, string $forumOrigin): ?string
-    {
-        $src = $attrs['src'] ?? null;
-
-        // Inline scripts have no remote origin
-        if (empty($src)) {
-            return null;
-        }
-
-        return $this->crossOrigin($src, $forumOrigin);
-    }
-
-    /**
-     * Parse raw HTML and extract all cross-origin origins from link/script tags.
-     *
-     * @return string[]
-     */
-    private function fromRaw(Header $header, string $forumOrigin): array
-    {
-        // Get the rendered HTML string — use the same logic as HtmlRenderer::renderRaw()
-        $rawJson = $header->getRawOriginal('attributes');
-        if (!empty($rawJson)) {
-            $decoded = json_decode($rawJson, true);
-            $html = $decoded['content'] ?? '';
-        } else {
-            $html = $header->header ?? '';
-            $b64 = base64_decode($html, true);
-            if ($b64 !== false && str_starts_with(ltrim($b64), '<')) {
-                $html = $b64;
-            }
-        }
-
-        if (empty($html)) {
-            return [];
-        }
-
         $doc = new \DOMDocument();
         @$doc->loadHTML(
             '<?xml encoding="utf-8"?>'.$html,
             LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NOERROR | LIBXML_NOWARNING
         );
 
-        $origins = [];
+        $connections = [];
+        $hinted = [];
 
         foreach ($doc->getElementsByTagName('link') as $el) {
-            if (!$el instanceof \DOMElement) {
-                continue;
+            $rel = strtolower(trim($el->getAttribute('rel')));
+
+            if (array_intersect(preg_split('/\s+/', $rel) ?: [], self::HINT_RELS)) {
+                $hinted[] = $this->crossOrigin($el->getAttribute('href'));
             }
-            $rel = $el->getAttribute('rel');
-            if (!in_array($rel, self::PRECONNECT_RELS, true)) {
-                continue;
-            }
-            $href = $el->getAttribute('href');
-            if ($href && ($origin = $this->crossOrigin($href, $forumOrigin)) !== null) {
-                $origins[] = $origin;
+
+            if (in_array($rel, self::PRECONNECT_RELS, true)) {
+                $connections[] = $this->connection($el->getAttribute('href'), $el, $rel === 'modulepreload');
             }
         }
 
         foreach ($doc->getElementsByTagName('script') as $el) {
-            if (!$el instanceof \DOMElement) {
-                continue;
-            }
-            $src = $el->getAttribute('src');
-            if ($src && ($origin = $this->crossOrigin($src, $forumOrigin)) !== null) {
-                $origins[] = $origin;
-            }
+            $connections[] = $this->connection($el->getAttribute('src'), $el, strtolower(trim($el->getAttribute('type'))) === 'module');
         }
 
-        return array_values(array_unique($origins));
+        return [
+            'connections' => array_values(array_filter($connections)),
+            'hinted'      => array_values(array_filter($hinted)),
+        ];
     }
 
-    private function crossOrigin(string $url, string $forumOrigin): ?string
+    /**
+     * Browsers use a separate connection for requests without credentials (modules and
+     * anonymous crossorigin), which only a preconnect with crossorigin opens.
+     *
+     * @return array{origin: string, cors: bool}|null
+     */
+    private function connection(string $url, \DOMElement $el, bool $module): ?array
     {
-        $parts = parse_url($url);
+        $origin = $this->crossOrigin($url);
 
-        if (empty($parts['host'])) {
+        if ($origin === null) {
+            return null;
+        }
+
+        $cors = ($module || $el->hasAttribute('crossorigin'))
+            && strtolower($el->getAttribute('crossorigin')) !== 'use-credentials';
+
+        return ['origin' => $origin, 'cors' => $cors];
+    }
+
+    private function crossOrigin(string $url): ?string
+    {
+        $forum = $this->config->url();
+
+        try {
+            $uri = new Uri(trim($url));
+        } catch (InvalidArgumentException) {
+            return null;
+        }
+
+        if ($uri->getHost() === '') {
             return null; // relative URL = same-origin
         }
 
-        $scheme = $parts['scheme'] ?? 'https';
-        $origin = $scheme.'://'.$parts['host'];
+        if ($uri->getScheme() === '') {
+            $uri = $uri->withScheme($forum->getScheme());
+        }
 
-        return $origin !== $forumOrigin ? $origin : null;
+        $origin = $this->origin($uri);
+
+        return $origin !== $this->origin($forum) ? $origin : null;
+    }
+
+    private function origin(UriInterface $uri): string
+    {
+        $port = $uri->getPort(); // null for the scheme's default
+
+        return $uri->getScheme().'://'.$uri->getHost().($port !== null ? ":$port" : '');
     }
 }

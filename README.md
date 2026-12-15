@@ -9,11 +9,11 @@ A [Flarum](http://flarum.org) extension that gives forum administrators full con
 - **Structured tag types** — dedicated forms for `<meta>`, `<link>`, `<script>`, `<style>`, and raw HTML, with type-aware fields and validation for each
 - **Inject into head or body** — choose per item whether it is injected into `<head>` or before `</body>`
 - **Target forum, admin, or both** — each item can be scoped to the forum frontend, the admin panel, or both
-- **Automatic preconnect hints** — `<link rel="preconnect">` and `<link rel="dns-prefetch">` hints are automatically generated for any cross-origin `<link>` or `<script>` tags, warming the connection before the browser needs it
+- **Automatic resource hints** — each other domain your `<link>` and `<script>` tags load from gets one `preconnect` and `dns-prefetch` hint, in the `<head>`, however many items use it. Add your own hint for a domain to replace the automatic ones
 - **Save-time rendering** — HTML is rendered and cached when you save, not on every page request; no database queries on the hot path
 - **Live preview** — the modal shows a real-time preview of the exact HTML tag that will be injected as you fill in the fields
-- **Sort order** — drag items into the order you need them injected
-- **Clean admin UI** — searchable table with colour-coded type, location and page badges; icon buttons for edit and delete
+- **Sort order** — drag the head items and the footer items into the order you need them injected
+- **Clean admin UI** — head and footer items in their own sections, with colour-coded type and page badges; icon buttons for edit and delete
 
 ## Tag types
 
@@ -29,9 +29,11 @@ A [Flarum](http://flarum.org) extension that gives forum administrators full con
 
 Items are rendered to HTML at save time and stored in two cache keys (one per injection location). On page load, `AddHeaders` reads from cache only — no database queries, no per-request rendering. When an item is created, updated, or deleted, only the affected cache keys are invalidated and synchronously rebuilt.
 
-Cross-origin `<link>` and `<script>` tags automatically get preconnect and dns-prefetch hints prepended, reducing connection setup latency for external resources.
+Cross-origin `<link>` and `<script>` tags automatically get preconnect and dns-prefetch hints at the start of the `<head>`, one set per origin, reducing connection setup latency for external resources. An origin loaded both with and without CORS gets a preconnect for each, as browsers use separate connections for them.
 
 ## Installation
+
+Requires Flarum 2.1 or later.
 
 ```sh
 composer require ianm/html-head:"*"
